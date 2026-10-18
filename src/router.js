@@ -18,10 +18,11 @@ const router = createRouter({
   },
 })
 
+const base = import.meta.env.BASE_URL
 const transitionArts = [
-  '/page-transition-blue.png',
-  '/page-transition-your-name.png',
-  '/page-transition-weathering-with-you.png',
+  `${base}page-transition-blue.png`,
+  `${base}page-transition-your-name.png`,
+  `${base}page-transition-weathering-with-you.png`,
 ]
 let transitionArtIndex = 0
 
