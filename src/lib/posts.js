@@ -25,6 +25,10 @@ export const posts = Object.entries(metadataFiles)
 
 const bodyCache = new Map()
 
+function stripFrontMatter(raw) {
+  return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
+}
+
 export function getPost(slug) {
   return posts.find((post) => post.slug === slug)
 }
@@ -33,7 +37,8 @@ export async function loadPostBody(slug) {
   if (bodyCache.has(slug)) return bodyCache.get(slug)
   const loader = bodyFiles[`../posts/${slug}.md`]
   if (!loader || !getPost(slug)) return ''
-  const promise = loader().then((body) => {
+  const promise = loader().then((raw) => {
+    const body = stripFrontMatter(raw)
     bodyCache.set(slug, body)
     return body
   }).catch((error) => {
