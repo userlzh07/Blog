@@ -12,8 +12,11 @@ const router = createRouter({
     { path: '/posts', name: 'posts', component: PostListView },
     { path: '/post/:slug', name: 'post', component: PostView, props: true },
     { path: '/about', name: 'about', component: AboutView },
+    { path: '/music', name: 'music', component: () => import('./views/MusicView.vue') },
+    { path: '/lab', name: 'lab', component: () => import('./views/LabView.vue') },
   ],
-  scrollBehavior() {
+  scrollBehavior(to, from) {
+    if (to.name === "lab" && from.name === "lab") return false
     return { top: 0 }
   },
 })

@@ -6,9 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "build:studio": "vite build --config vite.studio.config.js",
+    "preview": "vite preview",
+    "test:lab": "node --test tests/toybox.test.mjs",
+    "test:music": "node --test tests/music.test.mjs tests/practice.test.mjs tests/timeline.test.mjs tests/studio.test.mjs tests/stemNotes.test.mjs"
   },
   "dependencies": {
+    "@spotify/basic-pitch": "^1.0.1",
     "marked": "^12.0.0",
     "vue": "^3.5.0",
     "vue-router": "^4.4.0"

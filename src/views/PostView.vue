@@ -2,14 +2,18 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { marked } from 'marked'
-import { getPost, posts } from '../lib/posts'
+import { getPost, loadPostBody, posts } from '../lib/posts'
 import MoonArchiveScene from '../components/MoonArchiveScene.vue'
+import { useReader } from '../lib/useReader'
 
 const props = defineProps({ slug: String })
 const router = useRouter()
 
 const post = computed(() => getPost(props.slug))
 const articleBody = ref(null)
+const body = ref('')
+const loading = ref(false)
+const loadError = ref('')
 
 function prepareArticleHtml(body) {
   if (typeof DOMParser === 'undefined') return marked.parse(body)
@@ -32,7 +36,27 @@ function prepareArticleHtml(body) {
   return parsed.body.innerHTML
 }
 
-const html = computed(() => (post.value ? prepareArticleHtml(post.value.body) : ''))
+const html = computed(() => (post.value && body.value ? prepareArticleHtml(body.value) : ''))
+const { headings, active, progress, focus, minutes, jump } = useReader(articleBody, html)
+
+watch(() => props.slug, async (slug) => {
+  body.value = ''
+  loadError.value = ''
+  if (!getPost(slug)) {
+    await router.replace('/posts')
+    return
+  }
+  loading.value = true
+  try {
+    const loadedBody = await loadPostBody(slug)
+    if (props.slug === slug) body.value = loadedBody
+  } catch (error) {
+    if (props.slug === slug) loadError.value = '正文加载失败，请检查网络后刷新重试。'
+    console.error('文章正文加载失败', error)
+  } finally {
+    if (props.slug === slug) loading.value = false
+  }
+}, { immediate: true })
 
 let mathJaxPromise
 function loadMathJax() {
@@ -94,8 +118,6 @@ const older = computed(() =>
   index.value >= 0 && index.value < posts.length - 1 ? posts[index.value + 1] : null,
 )
 
-if (!post.value) router.replace('/posts')
-
 marked.setOptions({ breaks: true })
 
 onMounted(() => {
@@ -109,7 +131,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="post-page">
+  <div class="post-page" :class="{ 'focus-mode': focus }">
+    <div class="reading-progress" role="progressbar" aria-label="文章阅读进度" :aria-valuenow="progress" aria-valuemin="0" aria-valuemax="100"><span :style="{ width: progress + '%' }"></span></div>
+    <div class="reader-tools">
+      <span>{{ progress }}% · 约 {{ minutes }} 分钟</span>
+      <button @click="focus = !focus" :aria-pressed="focus">{{ focus ? '退出专注 · Esc' : '专注阅读' }}</button>
+    </div>
     <!-- 月亮背景（与文章列表页同一组件）
          关键行内样式确保首帧即正确：避免 CSS 加载完成前出现未缩放/无遮罩的中间态 -->
     <div
@@ -124,6 +151,10 @@ onUnmounted(() => {
     </div>
 
     <div class="page-container post-content" v-if="post">
+      <details v-if="headings.length" class="article-toc" open>
+        <summary>本文目录 <span>{{ headings.length }} 节</span></summary>
+        <nav aria-label="文章目录"><button v-for="item in headings" :key="item.id" @click="jump(item.id)" :class="{ active: active === item.id }" :style="{ paddingLeft: `${12 + (item.level - 1) * 10}px` }" :aria-current="active === item.id ? 'location' : undefined">{{ item.text }}</button></nav>
+      </details>
       <article class="article" :style="{ background: 'rgba(15, 19, 42, 0.6)', color: 'rgba(226, 232, 248, 0.88)' }">
         <header class="article-header">
           <h1 class="serif-title">{{ post.title }}</h1>
@@ -417,4 +448,26 @@ onUnmounted(() => {
   white-space: nowrap !important;
   border: 0 !important;
 }
+</style>
+
+<style>
+.reading-progress { position: fixed; z-index: 160; top: 0; left: 0; right: 0; height: 3px; background: #ffffff10; }
+.reading-progress span { display: block; height: 100%; background: linear-gradient(90deg, #a5b9ef, #efc18c); transition: width .12s linear; }
+.reader-tools { position: fixed; z-index: 130; bottom: 22px; right: 24px; display: flex; align-items: center; gap: 16px; color: #dad5ea; background: #171b30ed; border: 1px solid #b5a6c04d; border-radius: 30px; padding: 9px 16px; font-family: var(--font-sans); font-size: .76rem; box-shadow: 0 6px 24px #0004; }
+.reader-tools button { color: #f2d6aa; background: none; border: 0; font: inherit; cursor: pointer; }
+.article-toc { color: #d2cee5; background: #151b30cc; border: 1px solid #ffffff20; border-radius: 14px; padding: 16px; margin-bottom: 20px; font-family: var(--font-sans); }
+.article-toc summary { cursor: pointer; font-size: .88rem; }
+.article-toc summary span { float: right; color: #9693ad; font-size: .75rem; }
+.article-toc nav { display: grid; gap: 3px; margin-top: 12px; max-height: 36vh; overflow-y: auto; }
+.article-toc button { text-align: left; font: inherit; font-size: .78rem; line-height: 1.65; color: #b4b3c9; padding: 6px 10px; border: 0; border-left: 2px solid transparent; background: none; cursor: pointer; }
+.article-toc button.active, .article-toc button:hover { color: #f2d6aa; border-left-color: #e4bc84; background: #ffffff06; }
+.markdown-body :is(h1,h2,h3,h4) { scroll-margin-top: 110px; }
+body.reader-focused { background: #10131c; }
+.reader-focused .site-nav, .reader-focused .comet-trail { display: none; }
+.focus-mode .moon-bg, .focus-mode .post-nav, .focus-mode .article-toc { display: none; }
+.focus-mode .post-content { max-width: 850px; padding-top: 45px; }
+.focus-mode .article { background: #171c28 !important; backdrop-filter: none; border-color: #ffffff0d; box-shadow: none; }
+@media(min-width: 1280px) { .article-toc { position: fixed; left: max(16px, calc((100vw - 1240px) / 2 - 12px)); top: 100px; width: 195px; max-height: 70vh; } .post-content { max-width: 810px; } }
+@media(max-width: 600px) { .reader-tools { right: 12px; bottom: 14px; gap: 12px; } .focus-mode .post-content { padding: 22px 12px 80px; } }
+@media(prefers-reduced-motion: reduce) { .reading-progress span { transition: none; } }
 </style>

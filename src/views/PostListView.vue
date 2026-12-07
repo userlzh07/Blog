@@ -18,6 +18,11 @@ function updateArchiveScroll() {
   archiveScrolled.value = window.scrollY > 260
 }
 
+function scrollToArticles() {
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  document.getElementById('archive-list')?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth' })
+}
+
 onMounted(() => {
   document.body.classList.add('moon-page-active')
   updateArchiveScroll()
@@ -67,9 +72,9 @@ onUnmounted(() => {
         <p v-if="!filtered.length" class="empty">这个分类下还没有文章～</p>
       </div>
       <MoonArchiveScene class="moon-backdrop" />
-      <a class="scroll-cue" href="#archive-list" aria-label="向下浏览文章">
+      <button class="scroll-cue" type="button" aria-label="向下浏览文章" @click="scrollToArticles">
         <span></span>
-      </a>
+      </button>
     </section>
   </main>
 </template>

@@ -1,0 +1,33 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {writeFileSync,mkdirSync} from 'node:fs'
+import {yinPitch,midiToHz,hzToMidi,noteName,spectrum,chromaFromSpectrum,chordCandidates,keyCandidates,estimateTempo,segmentNotes,vibratoMetrics,resampleMono,validateProject,mergeNoteFragments} from '../src/lib/music/dsp.js'
+import {notesMidi,musicXml,notesCsv,encodeWav,quantizeNotes} from '../src/lib/music/export.js'
+import {demoAudio} from '../src/lib/music/demo.js'
+const sr=11025,sine=(hz,n=1024)=>Float32Array.from({length:n},(_,i)=>.3*Math.sin(2*Math.PI*hz*i/sr))
+test('YIN: low, middle and high notes stay within 8 cents',()=>{for(const m of [36,48,60,69,81,84]){const p=yinPitch(sine(midiToHz(m)),sr);assert.ok(p.hz);assert.ok(Math.abs(hzToMidi(p.hz)-m)*100<8,`${m}: ${p.hz}`)}})
+test('silence and deterministic white noise do not become a pitch',()=>{assert.equal(yinPitch(new Float32Array(1024),sr).hz,null);let seed=17;const noise=Float32Array.from({length:1024},()=>{seed=(seed*1664525+1013904223)>>>0;return(seed/2**32-.5)*.5});assert.equal(yinPitch(noise,sr).hz,null)})
+test('FFT chroma identifies major/minor triads from audio',()=>{for(const [label,notes] of [['C',[60,64,67]],['Am',[57,60,64]],['F',[53,57,60]],['G',[55,59,62]]]){const data=Float32Array.from({length:4096},(_,i)=>notes.reduce((s,m)=>s+.1*Math.sin(2*Math.PI*midiToHz(m)*i/sr),0));assert.equal(chordCandidates(chromaFromSpectrum(spectrum(data),sr,4096))[0].label,label)}})
+test('tempo: regular click tracks and silence',()=>{for(const bpm of [80,100,120,150]){const samples=new Float32Array(sr*12);for(let t=0;t<12;t+=60/bpm)for(let j=0;j<200;j++){const i=Math.round(t*sr)+j;if(i<samples.length)samples[i]=.5*Math.sin(j*1.7)*Math.exp(-j/35)}const actual=estimateTempo(samples,sr).bpm;assert.ok(Math.abs(actual-bpm)<2,`${bpm} -> ${actual}`)}assert.equal(estimateTempo(new Float32Array(sr*5),sr).bpm,null)})
+test('note segmentation keeps offsets and separates rests and pitch steps',()=>{const frames=Array.from({length:130},(_,i)=>({time:5+i*.02,midi:i<50?60:i<65?null:64,confidence:i<65&&i>=50?0:1}));const notes=segmentNotes(frames,{hopSeconds:.02});assert.deepEqual(notes.map(n=>n.midi),[60,64]);assert.ok(notes[0].start>=4.98);assert.ok(notes[1].start>6)})
+test('5 Hz vibrato returns rate and extent; steady note has no vibrato',()=>{const frames=Array.from({length:300},(_,i)=>({time:i*.02,midi:69+.3*Math.sin(2*Math.PI*5*i*.02)}));const result=vibratoMetrics(frames);assert.ok(Math.abs(result.rateHz-5)<.15);assert.ok(result.extentCents>26&&result.extentCents<32);assert.equal(vibratoMetrics(frames.map(f=>({...f,midi:69}))),null)})
+test('tuning, resampling and tap-ready note names',()=>{assert.equal(noteName(69),'A4');assert.equal(midiToHz(69,442),442);assert.equal(resampleMono(new Float32Array(44100),44100,11025).length,11025)})
+const notes=[{start:0,end:3,midi:60,confidence:.95},{start:.5,end:1,midi:64,confidence:.9},{start:2.5,end:4,midi:67,confidence:1}]
+test('exports contain playable MIDI, XML voices and cross-bar ties',()=>{const midi=notesMidi(notes,120);assert.equal(new TextDecoder().decode(midi.subarray(0,4)),'MThd');assert.equal(new DataView(midi.buffer).getUint32(18),midi.length-22);assert.equal(midi.at(-1),0);const xml=musicXml(notes,120,{title:'A < B & C'});assert.match(xml,/A &lt; B &amp; C/);assert.match(xml,/<backup>/);assert.match(xml,/<tie type="start"/);assert.match(xml,/<tie type="stop"/);assert.match(notesCsv(notes),/C4,60/);assert.equal(quantizeNotes([{start:.04,end:.19,midi:60}],120)[0].end,.25);mkdirSync('tests/fixtures/music',{recursive:true});writeFileSync('tests/fixtures/music/voices.musicxml',xml);writeFileSync('tests/fixtures/music/voices.mid',midi)})
+test('project and export validation reject corrupt data',()=>{assert.throws(()=>validateProject({version:1,bpm:0,notes:[]}));assert.throws(()=>notesMidi([{start:0,end:NaN,midi:60}]));assert.throws(()=>musicXml(notes,0));assert.throws(()=>notesMidi([{start:0,end:1,midi:60.5}]));assert.equal(validateProject({version:1,bpm:120,notes}).notes.length,3)})
+test('known melody/vibrato demo WAV fixtures are generated',()=>{for(const kind of ['melody','chords','vibrato']){const d=demoAudio(kind);const wav=new Uint8Array(encodeWav(d.samples,d.sampleRate));assert.equal(new TextDecoder().decode(wav.subarray(0,4)),'RIFF');writeFileSync(`tests/fixtures/music/${kind}.wav`,wav)}})
+test('analysis worker pipeline: chords, vibrato, offset and silence',async()=>{
+  const messages=[];globalThis.self={postMessage:message=>messages.push(message)}
+  await import('../src/workers/music.worker.js')
+  function run(kind,offset=0){messages.length=0;const d=demoAudio(kind);self.onmessage({data:{samples:d.samples,sampleRate:d.sampleRate,offset}});assert.ok(!messages.find(m=>m.type==='error'));return messages.find(m=>m.type==='result').result}
+  const chords=run('chords',7);assert.deepEqual(chords.chords.map(c=>c.label),['C','Am','F','G']);assert.equal(chords.chords[0].start,7)
+  const vibrato=run('vibrato',3);assert.ok(Math.abs(vibrato.vocal.sustain.vibrato.rateHz-5)<.15);assert.ok(vibrato.notes.every(n=>n.midi===69&&n.start>=3))
+  const melody=run('melody');assert.ok(Math.abs(melody.tempo.bpm-120)<2)
+  messages.length=0;self.onmessage({data:{samples:new Float32Array(sr*4),sampleRate:sr}});const silent=messages.find(m=>m.type==='result').result;assert.equal(silent.notes.length,0);assert.equal(silent.chords.length,0);assert.equal(silent.tempo.bpm,null)
+  writeFileSync('tests/fixtures/music/worker-report.json',JSON.stringify({chords:chords.chords,melodyTempo:melody.tempo,vibrato:vibrato.vocal},null,2));delete globalThis.self
+})
+test('saved projects keep chords, meter, tuning and confidence',()=>{const project=validateProject({version:1,bpm:100,meter:3,tuning:442,notes,chords:[{label:'Cmaj7',start:0,end:4,score:.8}]});assert.equal(project.meter,3);assert.equal(project.tuning,442);assert.equal(project.notes[0].confidence,.95);assert.equal(project.chords[0].label,'Cmaj7');const bytes=notesMidi(notes,100,0,3);assert.ok(bytes.some((b,i)=>b===0x58&&bytes[i+2]===3))})
+
+test("fragment merge is explicit, preserves rests and does not mutate input",()=>{const input=[{start:0,end:.4,midi:60},{start:.47,end:.9,midi:60},{start:1.2,end:1.5,midi:60},{start:1.55,end:2,midi:62}];const result=mergeNoteFragments(input);assert.equal(result.length,3);assert.equal(result[0].end,.9);assert.equal(input[0].end,.4);assert.equal(result[2].midi,62)})
+
+test("key estimation abstains on a single note or isolated triad",()=>{assert.deepEqual(keyCandidates([1,0,0,0,0,0,0,0,0,0,0,0]),[]);assert.deepEqual(keyCandidates([1,0,0,0,1,0,0,1,0,0,0,0]),[]);assert.equal(keyCandidates([6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88])[0].label,"C 大调")})

@@ -52,12 +52,7 @@ function onCardMove(e) {
 }
 
 function excerpt(post) {
-  if (post.excerpt) return post.excerpt
-  const text = post.body
-    .replace(/[#>*`\-\[\]()!]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return text.slice(0, 90) + (text.length > 90 ? '…' : '')
+  return post.excerpt || '打开文章阅读全文'
 }
 </script>
 

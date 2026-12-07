@@ -1,0 +1,7 @@
+const NAME='sonic-desk-rendered-sounds-v2'
+function open(){return new Promise((resolve,reject)=>{if(!globalThis.indexedDB){reject(new Error('浏览器不支持本地声音库。'));return}const request=indexedDB.open(NAME,1);request.onupgradeneeded=()=>request.result.createObjectStore('sounds',{keyPath:'id'});request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)})}
+async function operation(mode,action){const db=await open();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('sounds',mode),request=action(tx.objectStore('sounds'));let result;request.onsuccess=()=>result=request.result;tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('声音库写入中断。'))})}finally{db.close()}}
+export const allSounds=()=>operation('readonly',store=>store.getAll())
+export const saveSound=sound=>operation('readwrite',store=>store.put(sound))
+export const removeSound=id=>operation('readwrite',store=>store.delete(id))
+export function validFingerprint(f){const vector=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(x=>Number.isFinite(x)&&x>=0&&x<=1.00001);return f?.version===2&&vector(f.bands,24)&&vector(f.envelope,32)&&[f.rms,f.peak,f.centroid,f.crest,f.duration].every(Number.isFinite)&&f.rms>0&&f.duration>0&&f.duration<=30&&f.parameters&&['attack','body','tail'].every(key=>vector(f.stages?.[key]?.bands,24)&&vector(f.stages?.[key]?.harmonics,12)&&Number.isFinite(f.stages[key].flatness))}

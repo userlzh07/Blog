@@ -1,5 +1,6 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
+import PostSearch from './PostSearch.vue'
 
 const scrolled = ref(false)
 function onScroll() {
@@ -13,8 +14,11 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
   <nav class="site-nav" :class="{ scrolled }">
     <router-link to="/" class="logo serif-title">Userlzh's Blog</router-link>
     <div class="links">
+      <PostSearch />
       <router-link to="/" exact-active-class="active">首页</router-link>
       <router-link to="/posts" active-class="active">文章</router-link>
+      <router-link to="/lab" active-class="active">试验场</router-link>
+      <router-link to="/music" active-class="active">音乐</router-link>
       <router-link to="/about" active-class="active">关于</router-link>
     </div>
   </nav>
@@ -43,7 +47,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
 }
 
 .logo {
-  font-size: 1.4rem;
+  font-size: clamp(.95rem, 3vw, 1.4rem);
   font-weight: 700;
   color: #fff;
   text-shadow: 0 2px 12px rgba(43, 108, 184, 0.4);
@@ -57,7 +61,8 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
 
 .links {
   display: flex;
-  gap: 28px;
+  gap: 24px;
+  align-items: center;
 }
 
 .links a {
@@ -97,7 +102,7 @@ onUnmounted(() => window.removeEventListener('scroll', onScroll))
     padding: 14px 18px;
   }
   .links {
-    gap: 18px;
+    gap: 12px;
   }
 }
 </style>

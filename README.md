@@ -45,6 +45,9 @@ git push -u origin main
 
 ## 写文章
 
+> Windows 用户也可以直接**双击 `deploy.bat`**（自动提交 + 推送 + 触发部署），
+> 或在命令行用 `deploy.bat "自定义提交说明"`。
+
 在 `src/posts/` 目录新建 `.md` 文件，格式如下：
 
 ```markdown
